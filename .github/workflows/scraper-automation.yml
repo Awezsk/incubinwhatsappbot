@@ -1,0 +1,47 @@
+name: Scraper Automation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */4 * * *"
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARGET_PHONE: ${{ secrets.TARGET_PHONE }}
+      TARGET_PHONES: ${{ secrets.TARGET_PHONES }}
+      SCRAPE_TARGET_URL: ${{ secrets.SCRAPE_TARGET_URL }}
+      LINKEDIN_TARGET_URLS: ${{ secrets.LINKEDIN_TARGET_URLS }}
+      LINKEDIN_MAX_ITEMS_PER_URL: ${{ secrets.LINKEDIN_MAX_ITEMS_PER_URL }}
+      TARGET_KEYWORDS: ${{ secrets.TARGET_KEYWORDS }}
+      STARTUP_INDIA_LINK: ${{ secrets.STARTUP_INDIA_LINK }}
+      WEBSITE_TARGET_URLS: ${{ secrets.WEBSITE_TARGET_URLS }}
+      WEBSITE_KEYWORDS: ${{ secrets.WEBSITE_KEYWORDS }}
+      WEBSITE_ALLOWED_PATH_KEYWORDS: ${{ secrets.WEBSITE_ALLOWED_PATH_KEYWORDS }}
+      WEBSITE_MAX_ITEMS: ${{ secrets.WEBSITE_MAX_ITEMS }}
+      LINKEDIN_EMAIL: ${{ secrets.LINKEDIN_EMAIL }}
+      LINKEDIN_PASSWORD: ${{ secrets.LINKEDIN_PASSWORD }}
+      TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+      TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+      TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
+      ULTRAMSG_INSTANCE_ID: ${{ secrets.ULTRAMSG_INSTANCE_ID }}
+      ULTRAMSG_TOKEN: ${{ secrets.ULTRAMSG_TOKEN }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Run scrapers
+        run: python run_all_scrapers.py

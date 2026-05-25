@@ -20,6 +20,22 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
 
 DB_FILE = "whatsapp_sent_posts.db"
 
+
+def get_target_phone_numbers():
+    """Returns normalized target phone numbers from TARGET_PHONES or TARGET_PHONE."""
+    raw_numbers = os.getenv("TARGET_PHONES") or os.getenv("TARGET_PHONE", "")
+    numbers = []
+    seen = set()
+
+    for entry in raw_numbers.split(","):
+        number = entry.strip()
+        if not number or number in seen:
+            continue
+        seen.add(number)
+        numbers.append(number)
+
+    return numbers
+
 def init_db():
     """Initializes the SQLite database to keep track of processed posts."""
     conn = sqlite3.connect(DB_FILE)
@@ -30,23 +46,45 @@ def init_db():
             sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sent_messages (
+            post_id TEXT NOT NULL,
+            recipient TEXT NOT NULL,
+            sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (post_id, recipient)
+        )
+    """)
     conn.commit()
     conn.close()
 
-def is_already_sent(post_id):
+def is_already_sent(post_id, recipient=None):
     """Checks if a post has already been sent to WhatsApp."""
     conn = sqlite3.connect(DB_FILE)
     cursor = conn.cursor()
-    cursor.execute("SELECT 1 FROM sent_posts WHERE post_id = ?", (post_id,))
+    if recipient:
+        cursor.execute(
+            "SELECT 1 FROM sent_messages WHERE post_id = ? AND recipient = ?",
+            (post_id, recipient),
+        )
+    else:
+        cursor.execute("SELECT 1 FROM sent_posts WHERE post_id = ?", (post_id,))
     exists = cursor.fetchone() is not None
     conn.close()
     return exists
 
-def mark_as_sent(post_id):
+def mark_as_sent(post_id, recipient=None):
     """Marks a post as sent in the database."""
     conn = sqlite3.connect(DB_FILE)
     cursor = conn.cursor()
-    cursor.execute("INSERT OR IGNORE INTO sent_posts (post_id) VALUES (?)", (post_id,))
+    if recipient:
+        cursor.execute(
+            "INSERT OR IGNORE INTO sent_messages (post_id, recipient) VALUES (?, ?)",
+            (post_id, recipient),
+        )
+    else:
+        cursor.execute(
+            "INSERT OR IGNORE INTO sent_posts (post_id) VALUES (?)", (post_id,)
+        )
     conn.commit()
     conn.close()
 
@@ -97,22 +135,30 @@ def send_via_ultramsg(to_number, body_text, media_url):
         print("[!] UltraMsg credentials missing in environment variables.")
         return False
 
-    url = f"https://api.ultramsg.com/{instance_id}/messages/image"
-    
     # Truncate message to fit UltraMsg's 1024 character limit
     max_length = 500
     if len(body_text) > max_length:
         print(f"[i] Message too long ({len(body_text)} chars). Truncating to {max_length} chars...")
         body_text = body_text[:max_length] + "..."
-    
-    print(f"[i] Sending message with {len(body_text)} chars and image: {media_url[:50]}...")
-    
-    payload = {
-        "token": token,
-        "to": to_number,
-        "image": media_url,
-        "caption": body_text
-    }
+
+    if media_url:
+        url = f"https://api.ultramsg.com/{instance_id}/messages/image"
+        print(f"[i] Sending message with {len(body_text)} chars and image: {media_url[:50]}...")
+        payload = {
+            "token": token,
+            "to": to_number,
+            "image": media_url,
+            "caption": body_text
+        }
+    else:
+        url = f"https://api.ultramsg.com/{instance_id}/messages/chat"
+        print(f"[i] Sending text-only message with {len(body_text)} chars...")
+        payload = {
+            "token": token,
+            "to": to_number,
+            "body": body_text
+        }
+
     headers = {'content-type': 'application/x-www-form-urlencoded'}
 
     try:
